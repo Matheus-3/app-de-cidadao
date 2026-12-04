@@ -1,0 +1,3 @@
+﻿Coloque suas imagens nesta pasta (JPG, PNG ou WebP).
+Depois, abra script.js e adicione cada arquivo à lista MINHAS_IMAGENS, por exemplo:
+{ arquivo: 'imagens/foto1.jpg', nome: 'a primeira foto' },
