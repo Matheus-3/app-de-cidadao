@@ -2,7 +2,7 @@ type Level = 'easy' | 'medium' | 'hard';
 type Operation = 'mixed' | 'add' | 'subtract' | 'multiply' | 'divide';
 type Picture = { name: string; src: string };
 type Equation = { text: string; answer: number; solved: boolean };
-type PlayerState = { cards: Equation[]; tray: number[]; hits: number; errors: number; done: number };
+type PlayerState = { cards: Equation[]; tray: number[]; hits: number; errors: number; done: number; startedAt: number | null };
 
 const imageFiles = import.meta.glob('../imagens/*.{png,jpg,jpeg,webp,gif,avif}', {
   eager: true,
@@ -18,16 +18,32 @@ export function initGame() {
   const $ = <T extends Element = HTMLElement>(selector: string): T => document.querySelector(selector) as T;
   const players: PlayerState[] = [createPlayer(), createPlayer()];
   let level: Level = 'easy';
-  let operation: Operation = 'mixed';
+  let selectedOperations: Operation[] = ['mixed'];
   let sound = true;
+  let playerCount = 2;
   let finished = false;
+  let finishedAt: number | null = null;
   let imageOrder: Picture[] = [];
   let imageRound = 0;
   let currentPicture: Picture = { name: 'uma imagem', src: '' };
   let audio: AudioContext | undefined;
 
   function createPlayer(): PlayerState {
-    return { cards: [], tray: [], hits: 0, errors: 0, done: 0 };
+    return { cards: [], tray: [], hits: 0, errors: 0, done: 0, startedAt: null };
+  }
+  function formatTime(milliseconds: number): string {
+    const totalSeconds = Math.floor(milliseconds / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  }
+  function updateTimers(): void {
+    const now = finishedAt ?? Date.now();
+    players.forEach((player, index) => {
+      const timer = $(`#timer-${index + 1}`);
+      if (!timer) return;
+      timer.textContent = player.startedAt === null ? '00:00' : formatTime(now - player.startedAt);
+    });
   }
   function rnd(min: number, max: number): number { return Math.floor(Math.random() * (max - min + 1)) + min; }
   function shuffle<T>(items: T[]): T[] {
@@ -37,8 +53,9 @@ export function initGame() {
     return items;
   }
   imageOrder = shuffle(imageList.slice());
-  function makeEquation(difficulty: Level): { text: string; answer: number } {
-    if (operation === 'mixed') return makeMixedEquation(difficulty);
+  function makeEquation(difficulty: Level, forcedOperation?: Operation): { text: string; answer: number } {
+    if (!forcedOperation && selectedOperations.includes('mixed')) return makeMixedEquation(difficulty);
+    const operation = forcedOperation || selectedOperations[rnd(0, selectedOperations.length - 1)];
     let a: number, b: number;
     if (operation === 'add') {
       if (difficulty === 'easy') { a = rnd(1, 10); b = rnd(1, 10); }
@@ -66,13 +83,21 @@ export function initGame() {
   function makeMixedEquation(difficulty: Level): { text: string; answer: number } {
     let a: number, b: number, roll: number;
     if (difficulty === 'easy') {
-      roll = rnd(0, 2);
+      roll = rnd(0, 3);
+      if (roll === 3) {
+        const divisor = rnd(2, 5), quotient = rnd(2, 10);
+        return { text: `${divisor * quotient} ÷ ${divisor}`, answer: quotient };
+      }
       if (roll === 0) { a = rnd(1, 10); b = rnd(1, 10); return { text: `${a} + ${b}`, answer: a + b }; }
       if (roll === 1) { a = rnd(4, 18); b = rnd(1, Math.min(9, a - 1)); return { text: `${a} − ${b}`, answer: a - b }; }
       a = [2, 5, 10][rnd(0, 2)]; b = rnd(2, 10); return { text: `${a} × ${b}`, answer: a * b };
     }
     if (difficulty === 'medium') {
       roll = Math.random();
+      if (roll < 0.25) {
+        const divisor = rnd(2, 9), quotient = rnd(2, 12);
+        return { text: `${divisor * quotient} ÷ ${divisor}`, answer: quotient };
+      }
       if (roll < 0.6) { a = rnd(2, 9); b = rnd(2, 9); return { text: `${a} × ${b}`, answer: a * b }; }
       if (roll < 0.8) { a = rnd(12, 59); b = rnd(11, 40); return { text: `${a} + ${b}`, answer: a + b }; }
       a = rnd(30, 99); b = rnd(10, a - 5); return { text: `${a} − ${b}`, answer: a - b };
@@ -145,15 +170,21 @@ export function initGame() {
     }
     currentPicture = imageOrder[imageRound++] || { name: 'uma imagem', src: '' };
     finished = false;
+    finishedAt = null;
     $('#modal').hidden = true;
     const current = picture();
-    for (let id = 0; id < players.length; id++) {
+    for (let id = 0; id < playerCount; id++) {
       const player = players[id];
       player.hits = 0; player.errors = 0; player.done = 0;
+      player.startedAt = null;
       const used = new Set<number>();
       player.cards = [];
+      const requiredOperations = selectedOperations.includes('mixed')
+        ? shuffle<Operation>(['add', 'subtract', 'multiply', 'divide'])
+        : shuffle(selectedOperations.slice());
       while (player.cards.length < 9) {
-        const question = makeEquation(level);
+        const required = player.cards.length < requiredOperations.length ? requiredOperations[player.cards.length] : undefined;
+        const question = makeEquation(level, required);
         if (!used.has(question.answer)) {
           used.add(question.answer);
           player.cards.push({ ...question, solved: false });
@@ -173,10 +204,15 @@ export function initGame() {
       for (let tile = 0; tile < 9; tile++) $(`#cover-${id + 1}-${tile}`).classList.remove('revealed');
       renderPlayer(id);
     }
+    updateTimers();
   }
   function answer(id: number, value: number, bubble: HTMLButtonElement, index: number): void {
     if (finished) return;
     const player = players[id];
+    if (player.startedAt === null) {
+      player.startedAt = Date.now();
+      updateTimers();
+    }
     const card = player.cards[index];
     if (!card || card.solved) return;
     if (value !== card.answer) {
@@ -195,10 +231,15 @@ export function initGame() {
     renderPlayer(id);
     if (player.done === 9) {
       finished = true;
-      players.forEach((_, playerId) => renderPlayer(playerId));
+      finishedAt = Date.now();
+      updateTimers();
+      for (let playerId = 0; playerId < playerCount; playerId++) renderPlayer(playerId);
       const enteredName = ($(`#player-name-${id + 1}`) as HTMLInputElement).value.trim();
       const winnerName = enteredName || `Jogador ${id + 1}`;
-      $('#mtext').textContent = `${winnerName} venceu a disputa e montou ${picture().name}!`;
+      const elapsedTime = formatTime(finishedAt - (player.startedAt ?? finishedAt));
+      $('#mtext').textContent = playerCount === 1
+        ? `${winnerName} completou a imagem em ${elapsedTime}!`
+        : `${winnerName} venceu a disputa e montou a imagem em ${elapsedTime}!`;
       $('#modal').hidden = false;
       [523, 659, 784, 1046].forEach((frequency, index) => playTone(frequency, 0.25, 'triangle', index * 0.14));
       $('#next').focus();
@@ -206,6 +247,10 @@ export function initGame() {
   }
   function startDrag(event: PointerEvent, id: number, value: number, button: HTMLButtonElement): void {
     if (finished || (event.button !== undefined && event.button > 0)) return;
+    if (players[id].startedAt === null) {
+      players[id].startedAt = Date.now();
+      updateTimers();
+    }
     event.preventDefault();
     const bounds = button.getBoundingClientRect();
     const ghost = button.cloneNode(true) as HTMLButtonElement;
@@ -250,11 +295,70 @@ export function initGame() {
       startMatch();
     });
   });
-  $('#operation').addEventListener('change', (event) => {
-    operation = (event.currentTarget as HTMLSelectElement).value as Operation;
-    startMatch();
+  document.querySelectorAll<HTMLButtonElement>('[data-player-count]').forEach((button) => {
+    button.addEventListener('click', () => {
+      playerCount = Number(button.dataset.playerCount) === 1 ? 1 : 2;
+      $('#player-panel-2').toggleAttribute('hidden', playerCount === 1);
+      $('.stage').classList.toggle('single-player', playerCount === 1);
+      document.querySelectorAll('[data-player-count]').forEach((item) =>
+        item.setAttribute('aria-pressed', String(item === button))
+      );
+      startMatch();
+    });
   });
+  const operationNames: Record<Operation, string> = {
+    mixed: 'Misturado', add: 'Adição', subtract: 'Subtração', multiply: 'Multiplicação', divide: 'Divisão'
+  };
+  const operationInitials: Record<Operation, string> = { mixed: 'Mix', add: 'A', subtract: 'S', multiply: 'M', divide: 'D' };
+  const operationChecks = Array.from(document.querySelectorAll<HTMLInputElement>('[data-operation]'));
+  const operationSummary = $('#operation-summary');
+  const operationPicker = $('.operation-picker') as HTMLDetailsElement;
+  const operationMenu = operationPicker.querySelector('.operation-options') as HTMLElement;
+  const operationTrigger = operationPicker.querySelector('summary') as HTMLElement;
+  const positionOperationMenu = () => {
+    if (!operationPicker.open || !window.matchMedia('(max-width: 600px)').matches) return;
+    const trigger = operationTrigger.getBoundingClientRect();
+    const menu = operationMenu.getBoundingClientRect();
+    const edge = 12, gap = 8;
+    const viewportHeight = window.visualViewport?.height || window.innerHeight;
+    let top = trigger.bottom + gap;
+    if (top + menu.height > viewportHeight - edge) top = trigger.top - menu.height - gap;
+    top = Math.max(edge, Math.min(top, viewportHeight - menu.height - edge));
+    const left = Math.max(edge, Math.min(trigger.left, window.innerWidth - menu.width - edge));
+    operationMenu.style.top = `${top}px`;
+    operationMenu.style.left = `${left}px`;
+  };
+  operationPicker.addEventListener('toggle', () => {
+    if (operationPicker.open) requestAnimationFrame(positionOperationMenu);
+    else { operationMenu.style.top = ''; operationMenu.style.left = ''; }
+  });
+  window.addEventListener('resize', positionOperationMenu);
+  window.addEventListener('scroll', positionOperationMenu, true);
+  window.visualViewport?.addEventListener('resize', positionOperationMenu);
+  operationChecks.forEach((check) => check.addEventListener('change', () => {
+    if (check.value === 'mixed' && check.checked) {
+      operationChecks.forEach((item) => { if (item !== check) item.checked = false; });
+      selectedOperations = ['mixed'];
+    } else {
+      const mixed = operationChecks.find((item) => item.value === 'mixed');
+      if (mixed) mixed.checked = false;
+      selectedOperations = operationChecks.filter((item) => item.checked).map((item) => item.value as Operation);
+      if (!selectedOperations.length) {
+        if (mixed) mixed.checked = true;
+        selectedOperations = ['mixed'];
+      }
+    }
+    operationSummary.replaceChildren(...selectedOperations.map((item) => {
+      const badge = document.createElement('i');
+      badge.className = `operation-badge ${item}`;
+      badge.textContent = operationInitials[item];
+      badge.title = operationNames[item];
+      return badge;
+    }));
+    startMatch();
+  }));
   $('#restart').addEventListener('click', () => startMatch());
   $('#next').addEventListener('click', () => startMatch());
+  window.setInterval(updateTimers, 1000);
   startMatch();
 }

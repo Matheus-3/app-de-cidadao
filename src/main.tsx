@@ -7,33 +7,40 @@ function App() {
   useEffect(() => { initGame(); }, []);
   return <>
     <div className="scene" aria-hidden="true">
-      <div className="sun"/><div className="cloud c1"/><div className="cloud c2"/>
+      <div className="sun"/><div className="cloud c2"/>
       <div className="hill h1"/><div className="hill h2"/>
     </div>
     <div className="app">
       <header className="bar">
-        <div className="brand"><span className="mark" aria-hidden="true">+</span> Desafio das Contas</div>
+        <div className="brand"><span className="mark"><img src="/brand-icon.png" alt="" /></span> Desafio das Contas</div>
         <div className="seg" role="group" aria-label="Nível">
           <button type="button" data-level="easy" aria-pressed="true">Fácil</button>
           <button type="button" data-level="medium" aria-pressed="false">Médio</button>
           <button type="button" data-level="hard" aria-pressed="false">Difícil</button>
         </div>
-        <label className="operation-select" htmlFor="operation">
-          <span>Operação</span>
-          <select id="operation" defaultValue="mixed">
-            <option value="mixed">Misturado</option>
-            <option value="add">Adição (+)</option>
-            <option value="subtract">Subtração (−)</option>
-            <option value="multiply">Multiplicação (×)</option>
-            <option value="divide">Divisão (÷)</option>
-          </select>
-        </label>
+        <div className="player-mode" role="group" aria-label="Número de jogadores">
+          <span>Jogadores</span>
+          <button type="button" data-player-count="1" aria-pressed="false" aria-label="Um jogador">1</button>
+          <button type="button" data-player-count="2" aria-pressed="true" aria-label="Dois jogadores">2</button>
+        </div>
+        <details className="operation-picker">
+          <summary><span className="operation-caption">Operações</span><span className="operation-badges" id="operation-summary"><i className="operation-badge mixed">Mix</i></span><span className="operation-chevron" aria-hidden="true">⌄</span></summary>
+          <fieldset className="operation-options" aria-label="Escolha as operações">
+            <p className="operation-options-title">Escolha as operações</p>
+            <label><input type="checkbox" data-operation value="mixed" defaultChecked /> Misturado</label>
+            <label><input type="checkbox" data-operation value="add" /> Adição (+)</label>
+            <label><input type="checkbox" data-operation value="subtract" /> Subtração (−)</label>
+            <label><input type="checkbox" data-operation value="multiply" /> Multiplicação (×)</label>
+            <label><input type="checkbox" data-operation value="divide" /> Divisão (÷)</label>
+          </fieldset>
+        </details>
         <button id="restart" className="iconbtn" type="button" aria-label="Recomeçar">↻</button>
       </header>
       <main className="stage">
-        {[1, 2].map((player) => <section className={`col player player-${player}`} aria-label={`Tabuleiro do jogador ${player}`} key={player}>
+        {[1, 2].map((player) => <section className={`col player player-${player}`} id={`player-panel-${player}`} aria-label={`Tabuleiro do jogador ${player}`} key={player}>
           <div className="player-heading">
             <h2><input className="player-name" id={`player-name-${player}`} type="text" defaultValue={`Jogador ${player}`} maxLength={20} aria-label={`Nome do jogador ${player}`} /></h2>
+            <span className="player-timer" id={`timer-${player}`} aria-label={`Tempo do jogador ${player}`}>00:00</span>
             <div className="player-score" aria-label={`Placar do jogador ${player}`}>
               <span>✓ <b id={`hits-${player}`}>0</b></span><span>✕ <b id={`errs-${player}`}>0</b></span>
             </div>
